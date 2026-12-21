@@ -43,7 +43,7 @@ article,label,.grid>div{min-width:0;overflow-wrap:anywhere}
 <div class="stats" id="stats"></div>
 <div class="row wrap"><input id="search" type="search" placeholder="タグで絞り込み（例　重馬場）" aria-label="タグで絞り込み" oninput="render()"><button hidden id="undo" onclick="undoChange()"></button></div>
 <nav id="nav"></nav><section id="view"></section>
-<footer><button id="install" class="primary" hidden>スマホにインストール</button><details><summary>ホーム画面に追加する方法</summary>Android は Chrome のメニューから「ホーム画面に追加」を選択してください。<br>iPhone は Safari の共有メニューから「ホーム画面に追加」を選択してください。<p id="offline"></p></details>Turf Note 1.5 ・ このブラウザに保存されます。機種変更の前にバックアップしてください。<br><button class="plain" onclick="backup()">データを書き出す</button> · <button class="plain" onclick="fileIn.click()">復元する</button><input type="file" id="fileIn" accept=".json" hidden></footer>
+<footer><button id="install" class="primary" hidden>スマホにインストール</button><details><summary>ホーム画面に追加する方法</summary>Android は Chrome のメニューから「ホーム画面に追加」を選択してください。<br>iPhone は Safari の共有メニューから「ホーム画面に追加」を選択してください。<p id="offline"></p></details>Turf Note 1.6 ・ このブラウザに保存されます。機種変更の前にバックアップしてください。<br><button class="plain" onclick="backup()">データを書き出す</button> · <button class="plain" onclick="fileIn.click()">復元する</button><input type="file" id="fileIn" accept=".json" hidden></footer>
 </main><dialog id="modal"><form id="form"></form></dialog><div id="msg" role="status" hidden></div>
 <script>
 const $=s=>document.getElementById(s),key='turfNote1',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),yen=n=>'¥'+n.toLocaleString('ja-JP'),pct=(a,b)=>b?+(100*a/b).toFixed(1)+'%':'—',date=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
@@ -85,7 +85,7 @@ async function start(){
   })
   const state=await transact()
   races=state.records;lastBackup=state.stamp;revision=state.revision
-  render();document.body.inert=false
+  render();document.body.inert=false;window.addEventListener('hashchange',receiveLink);queueMicrotask(receiveLink)
  }catch{
   document.body.inert=false
   document.body.textContent='データを開けませんでした。サイトデータを消さず、ブラウザの保存設定を確認して再読み込みしてください。'
@@ -298,9 +298,44 @@ function extractRace(html,url){
  return text
 }
 
-function forecast(){
+// #gpt=YYYYMMDD~course~race~YYYYMMDDHHmm (JST) or -~count~n,name,odds[,sire,damsire]~...
+const importPrompt='スポーツナビの次の出馬表URLを読み、Turf Note用のリンクを作ってください。https://makolifeon.github.io/turf-note/?v=1.6.0#gpt= に「開催日8桁~競馬場とRと距離~レース名~オッズ掲載日時12桁（日本時間、不明は-）~出走頭数~馬番,馬名,単勝オッズ,父,母父~馬番,馬名,単勝オッズ,父,母父」の形式で全出走馬を馬番順に連結。取消と除外は除き、父と母父が不明なら末尾2列を省略。半角の~と,で区切り、文字列はURLエンコード。オッズは半角数字、桁区切りなし。架空のデータや結果を入れず、全頭を確認できなければ理由を教えて。リンク名は「Turf Noteに取り込む」。URLはこちらです。'
+function decodeRaceLink(value){
+ const s=value.trim()
+ if(s.length>18000||!s.includes('#gpt='))throw Error('Turf Noteの取り込みリンクを貼り付けてください。')
+ let text
+ try{text=decodeURIComponent(s.slice(s.indexOf('#gpt=')+5))}catch{throw Error('リンクが途中で切れています。もう一度コピーしてください。')}
+ const [day,course,name,stamp,total,...rows]=text.split('~')
+ const label=(v,len)=>typeof v==='string'&&v.trim()&&v.length<=len&&!/[<>\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(v)
+ const asDate=v=>v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6,8)
+ const valid=v=>/^20\d{6}$/.test(v)&&Number.isFinite(Date.parse(asDate(v)))&&new Date(asDate(v)).toISOString().startsWith(asDate(v))
+ if(!valid(day)||!label(course,80)||!label(name,80))throw Error('開催日・競馬場・レース名を確認してください。')
+ if(stamp!=='-'&&(!/^\d{8}(?:[01]\d|2[0-3])[0-5]\d$/.test(stamp)||!valid(stamp.slice(0,8))))throw Error('オッズ掲載日時を確認してください。')
+ if(String(rows.length)!==total||rows.length<3||rows.length>18)throw Error('頭数が一致しません。全頭分のリンクを作り直してください。')
+ const seen=new Set()
+ const horses=rows.map(row=>{
+  const cols=row.split(','),[num,horse,odds,...ped]=cols
+  if(![3,5].includes(cols.length)||!/^([1-9]|1[0-8])$/.test(num)||seen.has(num)||!label(horse,40)||/\s/.test(horse)||!ped.every(v=>label(v,60))||!/^\d{1,5}(?:\.\d{1,2})?$/.test(odds)||+odds<1||+odds>99999)throw Error('馬番・馬名・オッズまたは血統に誤りがあります。リンクを再作成してください。')
+  seen.add(num)
+  return {n:+num,name:horse,od:+odds,ped:ped.join(' / ')}
+ }).sort((a,b)=>a.n-b.n)
+ return {name,course,date:asDate(day),stamp:stamp==='-'?'不明':asDate(stamp)+' '+stamp.slice(8,10)+':'+stamp.slice(10)+' JST',horses}
+}
+function receiveLink(){
+ if(!location.hash.startsWith('#gpt='))return
+ const value=location.hash
+ if(modal.open&&!confirm('入力中の内容を破棄して出馬表を開きますか？'))return
+ try{
+  const race=decodeRaceLink(value)
+  if(modal.open)modal.close()
+  forecast(race)
+  history.replaceState(null,"",location.pathname+location.search)
+ }catch(e){alert('取り込めませんでした。'+e.message)}
+}
+
+function forecast(imported=null){
 let field=[],data=null
-show('レースを予想','<div style="background:#eef7f1;padding:14px;border-radius:12px;margin-top:14px"><h3>スポーツナビから取り込む</h3><p class="note"><a href="https://sports.yahoo.co.jp/keiba/" target="_blank" rel="noopener">出馬表を開く ↗</a> でURLをコピーし、下の欄に貼り付けると自動で読み込みます。</p><label>出馬表URL<input type="text" id="raceAddress" inputmode="url" autocomplete="off" placeholder="https://sports.yahoo.co.jp/keiba/race/denma/…" style="width:100%"></label><small>直接取得できない場合は、公開レースURLだけをAllOrigins・CodeTabsに送ります。成績やメモは送りません。</small><div class="flex wrap" style="margin:10px 0"><button type="button" class="primary" id="fetchRace">読み込む</button></div><div class="flex wrap"><button type="button" class="primary" id="clipSports">クリップボードから取込</button><button type="button" id="fileSports">保存ページを選択</button></div><input hidden type="file" id="sportsFile" accept=".html,.htm,.mhtml,.mht,.txt,text/html,text/plain,multipart/related,application/x-mimearchive"><small>HTML・MHTML・テキスト対応。利用権限のあるデータを端末内で処理します。オッズは取り込み時の値で固定されます。</small><p role="status" id="importMsg" class="positive"></p></div>'+input('レース名','name','','required maxlength="80" placeholder="例　有馬記念"')+'<div class="two">'+input('開催日','date',date(),'type="date" required')+sel('券種','type','3連単',['3連単','3連複'])+'</div>'+input('開催場・レース番号・馬場','course','','placeholder="例　中山 11R 芝2500m 良"')+
+show('レースを予想','<section id="gptBlock" style="padding:14px;background:#edf7ef;border-radius:12px;margin-top:14px"><h3>GPTから取り込む</h3><p class="note" id="gptNote">GPTに出馬表URLを送って、返信の「Turf Noteに取り込む」をタップ。ここにリンクを貼り付けても開けます。</p><details id="gptTools" open><summary>取り込みリンク・依頼文</summary><label>GPTの取り込みリンク<input id="gptLink" autocomplete="off" placeholder="https://makolifeon.github.io/turf-note/…"></label><div class="flex wrap" style="margin-top:10px"><button type="button" id="applyGPT" class="primary">取り込む</button><button type="button" id="copyPrompt">依頼文をコピー</button></div><p role="status" id="gptStatus"></p></details></section><details id="sportsPanel"><summary>スポーツナビから直接取得・保存ファイル</summary><div style="background:#eef7f1;padding:14px;border-radius:12px;margin-top:14px"><h3>スポーツナビから取り込む</h3><p class="note"><a href="https://sports.yahoo.co.jp/keiba/" target="_blank" rel="noopener">出馬表を開く ↗</a> でURLをコピーし、下の欄に貼り付けると自動で読み込みます。</p><label>出馬表URL<input type="text" id="raceAddress" inputmode="url" autocomplete="off" placeholder="https://sports.yahoo.co.jp/keiba/race/denma/…" style="width:100%"></label><small>直接取得できない場合は、公開レースURLだけをAllOrigins・CodeTabsに送ります。成績やメモは送りません。</small><div class="flex wrap" style="margin:10px 0"><button type="button" class="primary" id="fetchRace">読み込む</button></div><div class="flex wrap"><button type="button" class="primary" id="clipSports">クリップボードから取込</button><button type="button" id="fileSports">保存ページを選択</button></div><input hidden type="file" id="sportsFile" accept=".html,.htm,.mhtml,.mht,.txt,text/html,text/plain,multipart/related,application/x-mimearchive"><small>HTML・MHTML・テキスト対応。利用権限のあるデータを端末内で処理します。オッズは取り込み時の値で固定されます。</small><p role="status" id="importMsg" class="positive"></p></div></details>'+input('レース名','name','','required maxlength="80" placeholder="例　有馬記念"')+'<div class="two">'+input('開催日','date',date(),'type="date" required')+sel('券種','type','3連単',['3連単','3連複'])+'</div>'+input('開催場・レース番号・馬場','course','','placeholder="例　中山 11R 芝2500m 良"')+
 '<div class="two">'+sel('最大点数','limit','10',['5','10','15','20'])+input('1点あたり（円）','unit',100,'type="number" min="100" max="100000" step="100" required')+'</div>'+
 area('出馬表を貼り付け・手入力','raw','',5,'1 アオバ 3.2&#10;2 ツバサ 5.6&#10;3 カゼ 8.1&#10;4 ホシ 15.7')+
 '<small>出走表の馬番から人気（オッズ）までを全頭分コピー。または「馬番 馬名 単勝オッズ」を1頭1行で入力。馬名は省略可。URLは上の欄にも貼り付けられます。</small><p style="margin:12px 0"><button type="button" id="readBtn">出走馬を読み込む</button></p><div id="horses"></div><div id="answer"></div>',d=>{
@@ -308,7 +343,7 @@ area('出馬表を貼り付け・手入力','raw','',5,'1 アオバ 3.2&#10;2 �
  if(!d.name.trim())throw Error('レース名を入力してください。')
  let {rank,picks}=predict(field,d.type,+d.limit),selected=k=>rank.filter(h=>h[k]).map(h=>h.n+'番').join('・')||'指定なし'
  if(!data){
- data={track:d.track,pace:d.pace,tags:d.tags,popularity:1+field.filter(h=>h.od<rank[0].od).length,name:d.name.trim(),date:d.date,type:d.type,course:d.course,unit:+d.unit,picks,note:'端末内の参考スコア（的中確率ではありません）\n'+rank.map((h,j)=>(['◎','○','▲','△','☆'][j]||'・')+' '+h.n+' '+h.name+'　'+h.score+'点 / '+h.od+'倍').join('\n')+'\n末脚　'+selected('f')+'\n馬場　'+selected('c')+'\n展開　'+selected('p'),blood:'血統条件に合う馬　'+selected('b')+'\n'+d.bmemo}
+ data={track:d.track,pace:d.pace,tags:d.tags,popularity:1+field.filter(h=>h.od<rank[0].od).length,name:d.name.trim(),date:d.date,type:d.type,course:d.course,unit:+d.unit,picks,note:(imported?'GPT取込 ・ オッズ掲載日時 '+imported.stamp+'\n'+field.filter(h=>h.ped).map(h=>h.n+' '+h.name+'　'+h.ped).join('\n')+'\n':'')+'端末内の参考スコア（的中確率ではありません）\n'+rank.map((h,j)=>(['◎','○','▲','△','☆'][j]||'・')+' '+h.n+' '+h.name+'　'+h.score+'点 / '+h.od+'倍').join('\n')+'\n末脚　'+selected('f')+'\n馬場　'+selected('c')+'\n展開　'+selected('p'),blood:'血統条件に合う馬　'+selected('b')+'\n'+d.bmemo}
  $('answer').innerHTML='<h2>予想結果</h2><p class="note">'+esc(data.note)+'<br>'+esc(data.blood)+'</p><h3>'+d.type+' '+picks.length+'点 ・ 合計 '+yen(picks.length*d.unit)+'</h3>'+picks.map(p=>'<div class="line row">'+nums(p,d.type)+yen(+d.unit)+'</div>').join('')+'<small>未指定の条件は加点なし。結果を知っているレースは次の画面で「事後検証」を選んでください。</small>'
  submit.textContent='買い目を確認して登録へ';$('answer').scrollIntoView({block:'start'});return
  }
@@ -317,8 +352,29 @@ area('出馬表を貼り付け・手入力','raw','',5,'1 アオバ 3.2&#10;2 �
 let submit=form.querySelector('button.primary:not([type])')
 function reset(){data=null;$('answer').innerHTML='';submit.textContent='予想を作成';$('error').textContent=''}
 reset();submit.hidden=true
-form.oninput=e=>{reset();if(e.target.name==='raw'){stopLookup();feedback('');field=[];$('horses').innerHTML='';submit.hidden=true}if(e.target.dataset.prop)field[+e.target.dataset.idx][e.target.dataset.prop]=e.target.checked}
+form.oninput=e=>{reset();if(e.target.name==='raw'){if(imported){imported=null;$('gptNote').textContent='手入力に切り替えました。出走馬を再度読み込んでください。'}stopLookup();feedback('');field=[];$('horses').innerHTML='';submit.hidden=true}if(e.target.dataset.prop)field[+e.target.dataset.idx][e.target.dataset.prop]=e.target.checked}
 const rawBox=form.elements.raw
+const toolsPanel=$('gptTools'),linkBox=$('gptLink'),statusBox=$('gptStatus')
+$('copyPrompt').onclick=async()=>{
+ try{await navigator.clipboard.writeText(importPrompt);statusBox.textContent='コピーしました。GPTに貼り付け、末尾に出馬表URLを追加してください。'}
+ catch{const box=document.createElement('textarea');box.value=importPrompt;box.readOnly=true;statusBox.replaceChildren(box);box.select()}
+}
+function loadLink(value){
+ try{
+  const race=typeof value==='string'?decodeRaceLink(value):value
+  stopLookup()
+  imported=race
+  linkBox.value='';statusBox.textContent=''
+  rawBox.value=race.horses.map(h=>[h.n,h.name,h.od].join(' ')).join('\n')
+  $('readBtn').click()
+  toolsPanel.open=false
+  $('gptNote').textContent=race.date+'　'+race.course+'　'+race.name+'（'+race.horses.length+'頭） オッズ掲載日時 '+race.stamp+'。内容を確認してから予想してください。まだ保存されていません。'
+  modal.scrollTop=0
+ }catch(e){toolsPanel.open=true;statusBox.textContent=e.message}
+}
+linkBox.onpaste=e=>{const value=e.clipboardData?.getData('text/plain');if(value){e.preventDefault();loadLink(value)}}
+$('applyGPT').onclick=()=>loadLink(linkBox.value)
+linkBox.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();loadLink(linkBox.value)}}
 const address=$('raceAddress'),fetchBtn=$('fetchRace')
 let pending
 function stopLookup(){
@@ -373,9 +429,10 @@ async function lookup(){
  }finally{if(pending===request)stopLookup()}
 }
 
-function feedback(message){$('importMsg').textContent=message}
+function feedback(message){$('importMsg').textContent=message;if(message&&!imported)$('sportsPanel').open=true}
 function importText(value){
  if(!form.contains(rawBox))return
+ if(value.trim().startsWith('https://makolifeon.github.io/turf-note/')&&value.includes('#gpt='))return loadLink(value)
  if(/^https?:\/\/\S+$/i.test(value.trim())){address.value=value.trim();return lookup()}
  address.value=''
  rawBox.value='';rawBox.dispatchEvent(new Event('input',{bubbles:true}))
@@ -392,8 +449,8 @@ $('sportsFile').onchange=async e=>{let file=e.target.files[0];if(!file)return;e.
 rawBox.onpaste=e=>{let v=e.clipboardData?.getData('text/plain');if(v&&(/(?:牡|牝|せん|セン|セ|騸)\s*\d/.test(v.normalize('NFKC'))||/^https?:/.test(v.trim()))){e.preventDefault();importText(v)}}
 
 $('readBtn').onclick=()=>{reset();field=[];submit.hidden=true;$('horses').innerHTML='';try{
-field=readField(form.elements.raw.value).map(h=>({...h,b:false,c:false,f:false,p:false}))
-let info=sportsInfo(rawBox.value)
+field=(imported?.horses||readField(form.elements.raw.value)).map(h=>({...h,b:false,c:false,f:false,p:false}))
+let info=imported||sportsInfo(rawBox.value)
 let metadata=info.name||info.date||info.course
 if(metadata){form.elements.namedItem('name').value=info.name||'';form.elements.date.value=info.date||'';form.elements.course.value=info.course||''}
 let summary=[info.name,info.date,info.course,info.stamp&&'掲載日時 '+info.stamp].filter(Boolean).join(' ・ ')
@@ -401,6 +458,7 @@ feedback(field.length+'頭を取り込みました。'+(summary||'開催日・�
 $('horses').innerHTML='<div class="sub">'+esc(summary)+'</div><h3>'+field.length+'頭を読み込みました</h3><p class="note">馬番・オッズを確認し、今回の条件で評価する項目にチェックしてください。</p><small>単勝人気を最大50点とし、血統適性＋20、前走上がり2位以内＋15、馬場適性＋10、展開有利＋5。未選択なら単勝だけで計算します。</small>'+field.map((h,i)=>'<div class="line"><b>'+h.n+'　'+esc(h.name)+'　'+h.od+'倍</b><div class="sub">'+esc(h.ped)+'</div><div class="flex wrap">'+['血統','末脚','馬場','展開'].map((l,j)=>'<label style="display:flex;align-items:center;gap:3px;margin-top:5px"><input style="width:17px;height:17px;accent-color:#096551" type="checkbox" data-idx="'+i+'" data-prop="'+'bfcp'[j]+'">'+l+'</label>').join('')+'</div></div>').join('')+area('血統ビームの評価理由（任意）','bmemo','',2,'コースに合う父系・母父など')+memories({})+'<small>上位候補を中心に、同じ馬への偏りを抑えながら、後半は評価4位以下の血統該当馬も優先します。独自の簡易計算です。</small>'
 submit.hidden=false;if(form.elements.namedItem('name').value&&form.elements.date.value)$('horses').scrollIntoView({block:'start'});else modal.scrollTop=0
 }catch(e){feedback(e.message);$('error').textContent=e.message}}
+if(imported)loadLink(imported)
 }
 
 period.onchange=kind.onchange=scope.onchange=render;start()
