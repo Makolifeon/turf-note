@@ -43,7 +43,7 @@ article,label,.grid>div{min-width:0;overflow-wrap:anywhere}
 <div class="stats" id="stats"></div>
 <div class="row wrap"><input id="search" type="search" placeholder="タグで絞り込み（例　重馬場）" aria-label="タグで絞り込み" oninput="render()"><button hidden id="undo" onclick="undoChange()"></button></div>
 <nav id="nav"></nav><section id="view"></section>
-<footer><button id="install" class="primary" hidden>スマホにインストール</button><details><summary>ホーム画面に追加する方法</summary>Android は Chrome のメニューから「ホーム画面に追加」を選択してください。<br>iPhone は Safari の共有メニューから「ホーム画面に追加」を選択してください。<p id="offline"></p></details>Turf Note 1.4 ・ このブラウザに保存されます。機種変更の前にバックアップしてください。<br><button class="plain" onclick="backup()">データを書き出す</button> · <button class="plain" onclick="fileIn.click()">復元する</button><input type="file" id="fileIn" accept=".json" hidden></footer>
+<footer><button id="install" class="primary" hidden>スマホにインストール</button><details><summary>ホーム画面に追加する方法</summary>Android は Chrome のメニューから「ホーム画面に追加」を選択してください。<br>iPhone は Safari の共有メニューから「ホーム画面に追加」を選択してください。<p id="offline"></p></details>Turf Note 1.5 ・ このブラウザに保存されます。機種変更の前にバックアップしてください。<br><button class="plain" onclick="backup()">データを書き出す</button> · <button class="plain" onclick="fileIn.click()">復元する</button><input type="file" id="fileIn" accept=".json" hidden></footer>
 </main><dialog id="modal"><form id="form"></form></dialog><div id="msg" role="status" hidden></div>
 <script>
 const $=s=>document.getElementById(s),key='turfNote1',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),yen=n=>'¥'+n.toLocaleString('ja-JP'),pct=(a,b)=>b?+(100*a/b).toFixed(1)+'%':'—',date=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
@@ -224,7 +224,7 @@ function sportsInfo(text){
 
 function readField(raw){
 let s=raw.normalize('NFKC').trim(),out=[]
-let matches=[...s.matchAll(/(?:^|\s)(?:[1-8]\s+)?(\d{1,2})\s+([ァ-ヿー]+)\s*[牡牝セ騸]\s*\d/g)]
+let matches=[...s.matchAll(/(?:^|\s)(?:[1-8]\s+)?(\d{1,2})\s+([ァ-ヿー]+)\s*(?:牡|牝|せん|セン|セ|騸)\s*\d/g)]
 if(matches.length){
 for(let [j,m] of matches.entries()){
  let row=s.slice(m.index,matches[j+1]?.index),od=row.match(/(?:^|\s)\d{1,2}\s*\(\s*(\d+\.\d+)\s*\)/),father=row.match(/父:\s*([^\s()]+)/),mother=row.match(/母父:\s*([^\s()]+)/)
@@ -259,13 +259,52 @@ let count={};for(let k=0;k<limit&&choices.length;k++){
 }
 return {rank,picks}
 }
+function raceURL(value){
+ const u=new URL(value.trim())
+ const m=u.pathname.match(/^\/keiba\/race\/(?:denma|odds|result|predict|index|shutuba|matrix|course)\/(\d{10})\/?$/)
+ if(u.protocol!=='https:'||u.host!=='sports.yahoo.co.jp'||u.username||u.password||!m)throw Error('スポーツナビの出馬表URLを貼り付けてください。')
+ return 'https://sports.yahoo.co.jp/keiba/race/denma/'+m[1]
+}
+function extractRace(html,url){
+ if(html.length>12582912)throw Error('ページが大きすぎます。')
+ const id=url.slice(-10)
+ const canonical=html.match(/<link\b[^>]*rel=["']canonical["'][^>]*>/i)?.[0]
+ const pageId=canonical?.match(/\/denma\/(\d{10})/)?.[1]
+ if(pageId&&pageId!==id)throw Error('レース番号が一致しません。')
+ const clean=html.replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1>/gi,' ')
+ const flatten=s=>sportsText('<body>'+s+'</body>').normalize('NFKC')
+ const rows=[...clean.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
+ const entries=[],seen=new Set()
+ for(const row of rows){
+  const cells=[...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>flatten(m[1]))
+  if(cells.length<6||!/^\d{1,2}$/.test(cells[1]))continue
+  const n=Number(cells[1])
+  if(seen.has(n))throw Error('馬番が重複しています。')
+  seen.add(n)
+  if(/取消|除外/.test(cells.join(' ')))continue
+  const name=cells[2].match(/([ァ-ヿー]+)\s*(?:牡|牝|せん|セン|セ|騸)\s*\d/)?.[1]
+  const odds=cells.at(-1).match(/\(\s*([\d,]+(?:\.\d+)?)\s*\)/)?.[1]?.replaceAll(',','')
+  if(!name||!odds)throw Error(n+'番の馬名または単勝オッズが未取得です。オッズ発表後に再度お試しください。')
+  const pedigree=cells.slice(3,-1).find(c=>/父\s*:/.test(c))||''
+  entries.push(n+' '+cells[2].slice(cells[2].indexOf(name))+' '+pedigree+' '+cells.at(-1).replaceAll(',',''))
+ }
+ if(!seen.size||seen.size!==Math.max(...seen)||Math.min(...seen)!==1)throw Error('全頭の馬番を確認できませんでした。')
+ const header=flatten(clean.slice(0,rows.find(r=>/馬番/.test(r[1]))?.index??rows[0].index))
+ const stamp=flatten(clean.slice(rows.at(-1).index)).match(/\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}/)?.[0]||''
+ const text=[header.slice(-1700),...entries,stamp].join('\n')
+ const info=sportsInfo(text)
+ if(!info.date||info.date.slice(2,4)!==id.slice(0,2)||!info.name||!info.course.includes(Number(id.slice(-2))+'R'))throw Error('開催情報を照合できませんでした。')
+ if(readField(text).length!==entries.length)throw Error('出走頭数が一致しません。')
+ return text
+}
+
 function forecast(){
 let field=[],data=null
-show('レースを予想','<div style="background:#eef7f1;padding:14px;border-radius:12px;margin-top:14px"><h3>スポーツナビから取り込む</h3><p class="note"><a href="https://sports.yahoo.co.jp/keiba/" target="_blank" rel="noopener">出馬表を開く ↗</a> →「出走表」の本文を全頭分コピーして、ここに戻ります。</p><div class="flex wrap"><button type="button" class="primary" id="clipSports">コピーから取込</button><button type="button" id="fileSports">保存ページを選択</button></div><input hidden type="file" id="sportsFile" accept=".html,.htm,.mhtml,.mht,.txt,text/html,text/plain,multipart/related,application/x-mimearchive"><small>HTML・MHTML・テキスト対応。利用権限のあるデータを端末内で処理します。オッズは取り込み時の値で固定されます。</small><p role="status" id="importMsg" class="positive"></p></div>'+input('レース名','name','','required maxlength="80" placeholder="例　有馬記念"')+'<div class="two">'+input('開催日','date',date(),'type="date" required')+sel('券種','type','3連単',['3連単','3連複'])+'</div>'+input('開催場・レース番号・馬場','course','','placeholder="例　中山 11R 芝2500m 良"')+
+show('レースを予想','<div style="background:#eef7f1;padding:14px;border-radius:12px;margin-top:14px"><h3>スポーツナビから取り込む</h3><p class="note"><a href="https://sports.yahoo.co.jp/keiba/" target="_blank" rel="noopener">出馬表を開く ↗</a> でURLをコピーし、下の欄に貼り付けると自動で読み込みます。</p><label>出馬表URL<input type="text" id="raceAddress" inputmode="url" autocomplete="off" placeholder="https://sports.yahoo.co.jp/keiba/race/denma/…" style="width:100%"></label><small>直接取得できない場合は、公開レースURLだけをAllOrigins・CodeTabsに送ります。成績やメモは送りません。</small><div class="flex wrap" style="margin:10px 0"><button type="button" class="primary" id="fetchRace">読み込む</button></div><div class="flex wrap"><button type="button" class="primary" id="clipSports">クリップボードから取込</button><button type="button" id="fileSports">保存ページを選択</button></div><input hidden type="file" id="sportsFile" accept=".html,.htm,.mhtml,.mht,.txt,text/html,text/plain,multipart/related,application/x-mimearchive"><small>HTML・MHTML・テキスト対応。利用権限のあるデータを端末内で処理します。オッズは取り込み時の値で固定されます。</small><p role="status" id="importMsg" class="positive"></p></div>'+input('レース名','name','','required maxlength="80" placeholder="例　有馬記念"')+'<div class="two">'+input('開催日','date',date(),'type="date" required')+sel('券種','type','3連単',['3連単','3連複'])+'</div>'+input('開催場・レース番号・馬場','course','','placeholder="例　中山 11R 芝2500m 良"')+
 '<div class="two">'+sel('最大点数','limit','10',['5','10','15','20'])+input('1点あたり（円）','unit',100,'type="number" min="100" max="100000" step="100" required')+'</div>'+
 area('出馬表を貼り付け・手入力','raw','',5,'1 アオバ 3.2&#10;2 ツバサ 5.6&#10;3 カゼ 8.1&#10;4 ホシ 15.7')+
-'<small>出走表の馬番から人気（オッズ）までを全頭分コピー。または「馬番 馬名 単勝オッズ」を1頭1行で入力。馬名は省略可。URLのみでは取得できません。</small><p style="margin:12px 0"><button type="button" id="readBtn">出走馬を読み込む</button></p><div id="horses"></div><div id="answer"></div>',d=>{
- if(!field.length)throw Error('出走馬を読み込んでください。')
+'<small>出走表の馬番から人気（オッズ）までを全頭分コピー。または「馬番 馬名 単勝オッズ」を1頭1行で入力。馬名は省略可。URLは上の欄にも貼り付けられます。</small><p style="margin:12px 0"><button type="button" id="readBtn">出走馬を読み込む</button></p><div id="horses"></div><div id="answer"></div>',d=>{
+ if(pending)throw Error('取得が完了するまでお待ちください。');if(!field.length)throw Error('出走馬を読み込んでください。')
  if(!d.name.trim())throw Error('レース名を入力してください。')
  let {rank,picks}=predict(field,d.type,+d.limit),selected=k=>rank.filter(h=>h[k]).map(h=>h.n+'番').join('・')||'指定なし'
  if(!data){
@@ -278,24 +317,79 @@ area('出馬表を貼り付け・手入力','raw','',5,'1 アオバ 3.2&#10;2 �
 let submit=form.querySelector('button.primary:not([type])')
 function reset(){data=null;$('answer').innerHTML='';submit.textContent='予想を作成';$('error').textContent=''}
 reset();submit.hidden=true
-form.oninput=e=>{reset();if(e.target.name==='raw'){feedback('');field=[];$('horses').innerHTML='';submit.hidden=true}if(e.target.dataset.prop)field[+e.target.dataset.idx][e.target.dataset.prop]=e.target.checked}
+form.oninput=e=>{reset();if(e.target.name==='raw'){stopLookup();feedback('');field=[];$('horses').innerHTML='';submit.hidden=true}if(e.target.dataset.prop)field[+e.target.dataset.idx][e.target.dataset.prop]=e.target.checked}
 const rawBox=form.elements.raw
+const address=$('raceAddress'),fetchBtn=$('fetchRace')
+let pending
+function stopLookup(){
+ pending?.abort();pending=null
+ fetchBtn.disabled=false;fetchBtn.textContent='読み込む'
+}
+modal.addEventListener('close',stopLookup,{once:true})
+address.oninput=()=>{stopLookup();feedback('')}
+address.onpaste=e=>{
+ const value=e.clipboardData?.getData('text/plain')
+ if(value){e.preventDefault();address.value=value.trim();lookup()}
+}
+address.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();lookup()}}
+fetchBtn.onclick=lookup
+async function lookup(){
+ stopLookup()
+ let url
+ try{url=raceURL(address.value)}catch{return feedback('スポーツナビの出馬表URLを貼り付けてください。例　https://sports.yahoo.co.jp/keiba/race/denma/2606050611')}
+ address.value=url
+ if(!navigator.onLine)return feedback('URL取込にはインターネット接続が必要です。')
+ rawBox.value='';rawBox.dispatchEvent(new Event('input',{bubbles:true}))
+ form.elements.namedItem('name').value='';form.elements.course.value='';form.elements.date.value=''
+ const request=pending=new AbortController()
+ fetchBtn.disabled=true;fetchBtn.textContent='取得中…'
+ const endpoints=[['スポーツナビ',url],['AllOrigins','https://api.allorigins.win/raw?url='+encodeURIComponent(url)],['CodeTabs','https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(url)]]
+ let issue=''
+ try{
+  for(const [label,endpoint] of endpoints){
+   feedback(label+' から出馬表を取得しています…')
+   const part=new AbortController(),cancel=()=>part.abort()
+   request.signal.addEventListener('abort',cancel)
+   const timer=setTimeout(cancel,label==='スポーツナビ'?5500:12000)
+   try{
+    const response=await fetch(endpoint,{signal:part.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error'})
+    if(!response.ok){
+     if(label==='スポーツナビ'&&[403,404,429].includes(response.status)){issue='出馬表を取得できません（'+response.status+'）。';break}
+     continue
+    }
+    const html=await response.text()
+    if(pending!==request||!form.contains(address)||!modal.open)return
+    if(!/<tr\b/i.test(html))continue
+    let text
+    try{text=extractRace(html,url)}catch(err){issue=err.message;break}
+    rawBox.value=text
+    $('readBtn').click()
+    if(field.length)feedback($('importMsg').textContent+'（'+label+'経由）オッズは掲載時点のものです。')
+    return
+   }catch{if(request.signal.aborted)return}
+   finally{clearTimeout(timer);request.signal.removeEventListener('abort',cancel)}
+  }
+  feedback((issue||'出馬表を取得できませんでした。')+' URLを確認して再試行するか、保存ページを選択してください。')
+ }finally{if(pending===request)stopLookup()}
+}
+
 function feedback(message){$('importMsg').textContent=message}
 function importText(value){
  if(!form.contains(rawBox))return
+ if(/^https?:\/\/\S+$/i.test(value.trim())){address.value=value.trim();return lookup()}
+ address.value=''
  rawBox.value='';rawBox.dispatchEvent(new Event('input',{bubbles:true}))
  try{
   let txt=sportsText(value)
   if(!txt)throw Error('内容が空です。')
-  if(/^https?:\/\/\S+$/.test(txt))throw Error('URLだけでは読み込めません。出馬表の本文をコピーするか、保存したファイルを選択してください。')
   rawBox.value=txt
   $('readBtn').click()
  }catch(err){feedback(err.message)}
 }
-$('clipSports').onclick=async()=>{try{importText(await navigator.clipboard.readText())}catch{feedback('クリップボードを開けません。下の入力欄を長押しして貼り付けてください。');rawBox.focus()}}
+$('clipSports').onclick=async()=>{try{importText(await navigator.clipboard.readText())}catch{feedback('クリップボードを開けません。下の入力欄を長押しして貼り付けてください。');address.focus()}}
 $('fileSports').onclick=()=>$('sportsFile').click()
 $('sportsFile').onchange=async e=>{let file=e.target.files[0];if(!file)return;e.target.value='';if(file.size>12582912)return feedback('12MB以下のファイルを選んでください。');try{importText(await file.text())}catch{feedback('ファイルを開けません。テキストを貼り付けてください。')}}
-rawBox.onpaste=e=>{let v=e.clipboardData?.getData('text/plain');if(v&&(/[牡牝セ騸]\s*\d/.test(v.normalize('NFKC'))||/^https?:/.test(v.trim()))){e.preventDefault();importText(v)}}
+rawBox.onpaste=e=>{let v=e.clipboardData?.getData('text/plain');if(v&&(/(?:牡|牝|せん|セン|セ|騸)\s*\d/.test(v.normalize('NFKC'))||/^https?:/.test(v.trim()))){e.preventDefault();importText(v)}}
 
 $('readBtn').onclick=()=>{reset();field=[];submit.hidden=true;$('horses').innerHTML='';try{
 field=readField(form.elements.raw.value).map(h=>({...h,b:false,c:false,f:false,p:false}))
@@ -325,4 +419,5 @@ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();requestInst
 $('install').onclick=async()=>{if(requestInstall){await requestInstall.prompt();requestInstall=null;$('install').hidden=true}}
 if('serviceWorker' in navigator && window.isSecureContext)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('offline').textContent='オフライン利用の準備ができました。'}).catch(()=>{$('offline').textContent='オンラインでご利用ください。'})
 </script></html>
+
 
