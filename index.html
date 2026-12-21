@@ -12,6 +12,20 @@
  body:has(dialog[open]) .forecastBtn{visibility:hidden}
  #msg{bottom:calc(90px + env(safe-area-inset-bottom,0px));z-index:11;pointer-events:none}
 }
+
+button,select,summary,input:not([type=checkbox]),label:has([type=checkbox]),a{min-height:44px;min-width:44px}
+a{display:inline-flex;align-items:center}
+label:has([type=checkbox]){padding:0 5px}
+:focus-visible{outline:3px solid #b86812;outline-offset:2px}
+article,label,.grid>div{min-width:0;overflow-wrap:anywhere}
+#backupBar{margin:12px 0 18px;padding:4px 12px;border-radius:12px;background:white;gap:4px}
+#backupBar.due{background:#fff3da;color:#63430f}
+#backupBar small{color:inherit;display:block}
+#verify{padding:12px;background:white}
+#search{flex:1;min-width:155px;width:100%;margin:0}
+#undo{background:#e0f3ec;color:#094b40}
+.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:530px){.grid{grid-template-columns:minmax(0,1fr)}.filters{gap:4px}.filters select{padding:5px}}
 </style>
 <header><div class="bar"><div class="brand flex"><svg width="33" height="36" viewBox="0 0 38 40"><path fill="#096551" d="M1 37Q0 14 20 7L24 0 26 8 36 20 32 26 20 21 16 26 27 37H9Q9 23 19 15 6 20 5 37Z"/><circle cx="25" cy="14" r="1.5" fill="white"/></svg>Turf Note</div><button class="primary forecastBtn" onclick="forecast()">レースを予想</button></div></header>
 <main>
@@ -23,25 +37,137 @@
 <path fill="#fffbe3" d="M225 69Q213 63 231 52L271 49 278 63 246 66 266 78 244 83Z"/><path d="M265 76L285 96 297 98 289 103 276 99 249 81Z"/>
 <path fill="#f19d50" d="M226 53Q251 17 292 25L302 40 265 57Z"/><path fill="#fffbe3" d="M253 30L268 26 257 55 243 54Z"/><path d="M292 25Q312 12 320 33L312 49 297 45Z"/><path fill="#f7ad53" d="M290 30Q290 11 307 12 320 13 322 27L330 32Z"/><path fill="none" stroke="#fff6da" stroke-width="8" d="M282 36L296 60 327 61"/><path fill="none" stroke="#dfaf76" stroke-width="2" d="M326 61Q369 107 390 73M369 57L354 77"/><circle cx="372" cy="63" r="2" fill="white"/></g><path stroke="#d9f5bb" d="M40 64h112M5 80h80M120 47h70M433 91h76M78 144h48"/></svg>
 <div><span class="over">RACING JOURNAL</span><h1>予想と成績</h1><p>血統・馬場・展開から、予想を振り返る。</p></div></section>
+<aside class="row wrap" id="backupBar"><div><b id="age"></b><small id="hint">7日ごとにデータを書き出しましょう。</small></div><button onclick="backup()">書き出す</button></aside>
+<div id="verify" hidden>JSONファイルの保存を確認できましたか？ <button onclick="save(races,'書き出し',date());$('verify').hidden=true">保存を確認</button> <button onclick="$('verify').hidden=true">未保存</button></div>
 <div class="row wrap" style="margin-bottom:14px"><div class="flex"><h2>通算成績</h2><button class="plain" onclick="edit()">＋ 手動登録</button></div><div class="flex filters"><select id="period" aria-label="期間"></select><select id="kind" aria-label="券種"><option value="">全券種</option><option>3連単</option><option>3連複</option></select><select id="scope" aria-label="集計"><option>速報を含む</option><option>確定のみ</option></select></div></div>
 <div class="stats" id="stats"></div>
+<div class="row wrap"><input id="search" type="search" placeholder="タグで絞り込み（例　重馬場）" aria-label="タグで絞り込み" oninput="render()"><button hidden id="undo" onclick="undoChange()"></button></div>
 <nav id="nav"></nav><section id="view"></section>
-<footer><button id="install" class="primary" hidden>スマホにインストール</button><details><summary>ホーム画面に追加する方法</summary>Android は Chrome のメニューから「ホーム画面に追加」を選択してください。<br>iPhone は Safari の共有メニューから「ホーム画面に追加」を選択してください。<p id="offline"></p></details>Turf Note 1.3 ・ このブラウザに保存されます。機種変更の前にバックアップしてください。<br><button class="plain" onclick="backup()">データを書き出す</button> · <button class="plain" onclick="fileIn.click()">復元する</button><input type="file" id="fileIn" accept=".json" hidden></footer>
-</main><dialog id="modal"><form id="form"></form></dialog><div id="msg" hidden></div>
+<footer><button id="install" class="primary" hidden>スマホにインストール</button><details><summary>ホーム画面に追加する方法</summary>Android は Chrome のメニューから「ホーム画面に追加」を選択してください。<br>iPhone は Safari の共有メニューから「ホーム画面に追加」を選択してください。<p id="offline"></p></details>Turf Note 1.4 ・ このブラウザに保存されます。機種変更の前にバックアップしてください。<br><button class="plain" onclick="backup()">データを書き出す</button> · <button class="plain" onclick="fileIn.click()">復元する</button><input type="file" id="fileIn" accept=".json" hidden></footer>
+</main><dialog id="modal"><form id="form"></form></dialog><div id="msg" role="status" hidden></div>
 <script>
 const $=s=>document.getElementById(s),key='turfNote1',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),yen=n=>'¥'+n.toLocaleString('ja-JP'),pct=(a,b)=>b?+(100*a/b).toFixed(1)+'%':'—',date=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
 const initial={id:'asahi',name:'朝日杯フューチュリティステークス',date:'2026-12-20',course:'阪神 11R · 芝1600m · 稍重',type:'3連単',unit:100,mode:'事前予想',status:'確定',result:['13-18-9'],pay:0,picks:'4-11-17 11-4-17 4-11-13 11-4-13 4-11-2 11-4-2 4-13-11 11-13-4 4-11-10 11-4-10'.split(' '),note:'◎ ④ サトノハクマイ　重馬場での勝利を評価\n○ ⑪ ブラッドバローズ　阪神マイルで勝利\n▲ ⑰ レッチュベルク　新潟2歳Sでの末脚\n△ ⑬ シェフザーデ、② ブルージェイ\n☆ ⑩ トウシンマジック　武豊騎乗で3着候補',blood:'事前には血統条件を使わず、④と⑪を全10点に入れた。',review:'⑬を1着に置かず、⑱と⑨を候補から外した。上位3頭はいずれも父の父がディープインパクト。血統と前走上がり2位以内の両条件に該当したのは⑤⑨⑭⑱。後から選んだ組み合わせは成績に含めない。'}
 let races=[],tab=0
-try{races=JSON.parse(localStorage.getItem(key))||[initial,{...initial,id:'after',mode:'事後検証',picks:'13-4-11 13-11-4 4-13-11 11-13-4 13-4-9 13-11-18 4-13-18 11-13-9 13-9-18 13-18-9'.split(' '),note:'結果を知った後の再予想。⑬を本命に変更し⑨⑱を追加。',blood:'父または母父がディープ系・Tサンデー系の馬と、前走上がり上位馬を比較。'}]}catch{races=[initial];alert('保存領域を利用できません')}
+document.body.inert=true
+const seed=[initial,{...initial,id:'after',mode:'事後検証',picks:'13-4-11 13-11-4 4-13-11 11-13-4 13-4-9 13-11-18 4-13-18 11-13-9 13-9-18 13-18-9'.split(' '),note:'結果を知った後の再予想。⑬を本命に変更し⑨⑱を追加。',blood:'父または母父がディープ系・Tサンデー系の馬と、前走上がり上位馬を比較。'}]
 const canonical=(p,t)=>t==='3連複'?p.split('-').sort((a,b)=>a-b).join('-'):p,hit=(r,p)=>r.result.some(x=>canonical(x,r.type)===canonical(p,r.type)),win=r=>r.picks.some(p=>hit(r,p)),cost=r=>r.picks.length*r.unit,paid=r=>win(r)?r.pay*r.unit/100:0,sum=(a,f)=>a.reduce((v,r)=>v+f(r),0)
-function save(next){localStorage.setItem(key,JSON.stringify(next));races=next;modal.close();period.value='';kind.value='';render();msg.textContent='保存しました';msg.hidden=false;setTimeout(()=>msg.hidden=true,1900)}
+let db,revision=0,previous=null,lastBackup='',busy=false,groupBy='競馬場',timer
+function notifyUser(message){
+ clearTimeout(timer);msg.textContent=message;msg.hidden=false;timer=setTimeout(()=>msg.hidden=true,3000)
+}
+function transact(rows,stamp){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('journal','readwrite'),store=tx.objectStore('journal'),read=store.get('state')
+  let state,conflict=false
+  read.onsuccess=()=>{
+   state=read.result
+   if(rows!==undefined && state?.revision!==revision){conflict=true;tx.abort();return}
+   if(!state||rows!==undefined){
+    const legacy=state?null:localStorage.getItem(key)
+    const records=state?rows:legacy===null?seed:JSON.parse(legacy)
+    if(!Array.isArray(records))throw Error()
+    state={records,stamp:stamp||'',revision:revision+1}
+    store.put(state,'state')
+   }
+  }
+  tx.oncomplete=()=>resolve(state)
+  tx.onabort=()=>reject(Error(conflict?'別の画面で更新されました。再読み込みしてください。':'保存できません。空き容量とブラウザ設定を確認してください。'))
+ })
+}
+async function start(){
+ try{
+  db=await new Promise((resolve,reject)=>{
+   const req=indexedDB.open('TurfNoteJournal',1)
+   req.onupgradeneeded=()=>req.result.createObjectStore('journal')
+   req.onsuccess=()=>resolve(req.result)
+   req.onerror=()=>reject(req.error)
+  })
+  const state=await transact()
+  races=state.records;lastBackup=state.stamp;revision=state.revision
+  render();document.body.inert=false
+ }catch{
+  document.body.inert=false
+  document.body.textContent='データを開けませんでした。サイトデータを消さず、ブラウザの保存設定を確認して再読み込みしてください。'
+ }
+}
+async function save(next,action='保存',stamp=lastBackup){
+ if(busy)return
+ busy=true
+ try{
+  const state=await transact(next,stamp)
+  revision=state.revision
+  if(action!=='書き出し'){
+   $('verify').hidden=true;previous=action==='取り消し'?null:{rows:races,action,stamp:lastBackup}
+   races=next;modal.close();period.value='';kind.value='';$('search').value=''
+  }
+  lastBackup=stamp;render();notifyUser(action==='取り消し'?'取り消しました':action+'しました')
+ }catch(e){if(modal.open)$('error').textContent=e.message;else alert(e.message)}
+ finally{busy=false}
+}
+function undoChange(){
+ if(previous)save(previous.rows,'取り消し',previous.stamp)
+}
+function backup(){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(races)],{type:'application/json'}))
+ a.download='TurfNote-'+date()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ $('verify').hidden=false;$('verify').scrollIntoView({block:'center'})
+}
+function reminder(){
+ const days=lastBackup?Math.max(0,(Date.parse(date())-Date.parse(lastBackup))/86400000):null
+ $('age').textContent=days===null?'バックアップ未確認':'最終バックアップから'+days+'日'
+ const due=races.length&&(days===null||days>=7)
+ $('backupBar').classList.toggle('due',!!due)
+ $('hint').hidden=!due
+ $('undo').hidden=!previous
+ if(previous)$('undo').textContent=previous.action+'を取り消す'
+}
+function tags(r){return [...new Set(String(r.tags||'').split(/[\s#＃、,，]+/).filter(Boolean))]}
+function venue(r){
+ return String(r.venue||'').trim()||String(r.course||'').match(/札幌|函館|福島|新潟|東京|中山|中京|京都|阪神|小倉|大井|川崎|船橋|浦和|門別|帯広|盛岡|水沢|金沢|笠松|名古屋|園田|姫路|高知|佐賀/ )?.[0]||'未入力'
+}
+function memories(r){
+ return area('馬場メモ','track',r.track,2,'例　内側の芝が荒れている')+area('展開メモ','pace',r.pace,2,'例　逃げ馬が多く差し有利')+input('タグ（空白区切り）','tags',r.tags,'placeholder="重馬場 差し"')
+}
+function trend(rows){
+ if(!rows.length)return '<p>集計対象の記録がありません。</p>'
+ if(metrics(rows).unknown)return '<p>的中分の払戻金を入力すると推移が表示されます。</p>'
+ let total=0,ret=0,points=[]
+ for(const r of [...rows].reverse()){
+  total+=cost(r);ret+=paid(r)
+  const p={day:r.date,v:100*ret/total}
+  if(points.at(-1)?.day===r.date)points.pop()
+  points.push(p)
+ }
+ const max=Math.max(120,...points.map(p=>p.v))*1.08,y=v=>135-120*v/max
+ const coords=points.map((p,i)=>(points.length===1?182:48+260*i/(points.length-1))+','+y(p.v))
+ const [x,end]=coords.at(-1).split(',')
+ return `<h2 class="positive">${pct(ret,total)}</h2><svg viewBox="0 0 320 150" role="img" aria-label="日別の累計回収率。破線は100パーセント"><path d="M45 135H312" stroke="#ccdcd3"/><path d="M45 ${y(100)}H312" stroke="#798b81" stroke-dasharray="4 3"/><g fill="#48645c" font-size="13"><text y="${y(100)+4}">100%</text><text y="139">0%</text></g><polyline points="${coords.join(' ')}" fill="none" stroke="#096551" stroke-width="3"/><circle cx="${x}" cy="${end}" r="5" fill="#096551"/></svg><div class="row"><small>${points[0].day}</small><small>${points.length>1?points.at(-1).day:'1日分'}</small></div><details><summary>日ごとの累計を見る</summary>${points.map(p=>'<div class="row">'+p.day+'<b>'+p.v.toFixed(1)+'%</b></div>').join('')}</details>`
+}
+function report(a){
+ const groups=new Map()
+ for(const r of a){
+  const k=groupBy==='競馬場'?venue(r):groupBy==='券種'?r.type:groupBy==='月'?r.date.slice(0,7):r.popularity?r.popularity+'番人気':'未入力'
+  if(!groups.has(k))groups.set(k,[])
+  groups.get(k).push(r)
+ }
+ const entries=[...groups]
+ if(groupBy==='人気')entries.sort(([a],[b])=>(parseInt(a)||99)-(parseInt(b)||99))
+ return '<div class="grid"><div><article><div class="row wrap"><h2>成績の内訳</h2><select aria-label="集計軸" onchange="groupBy=this.value;render()">'+['競馬場','券種','月','人気'].map(k=>'<option value="'+k+'" '+(k===groupBy?'selected':'')+'>'+k+'別</option>').join('')+'</select></div>'+(groupBy==='人気'?'<p>本命馬の単勝人気で集計します。</p>':'')+(entries.map(([k,b])=>{
+  const m=metrics(b)
+  return '<div class="line"><div class="row wrap"><b>'+esc(k)+'</b><small>'+m.hits+' / '+b.length+' 件的中</small></div><div class="graph"><div style="width:'+m.rate+'"></div></div><div class="row wrap"><span>的中率 '+m.rate+'</span><span>回収率 '+m.roi+'</span><b>収支 '+(m.unknown?'払戻待ち':yen(m.ret-m.total))+'</b></div></div>'
+ }).join('')||'<p>集計対象なし</p>')+'</article></div><div><article><h3>累計回収率の推移</h3>'+trend(a)+'</article><article><h3>買い目単位の的中率</h3><h2>'+pct(sum(a,r=>r.picks.filter(p=>hit(r,p)).length),sum(a,r=>r.picks.length))+'</h2><small>全'+sum(a,r=>r.picks.length)+'点のうち、着順が一致した割合</small></article></div></div>'
+}
 const nums=(p,t)=>'<span class="nums">'+p.split('-').map(n=>'<b class="num">'+esc(n)+'</b>').join(t==='3連複'?'–':'→')+'</span>'
 const icons=['M12 2a10 10 0 1 0 .01 0M12 6a6 6 0 1 0 .01 0M12 10a2 2 0 1 0 .01 0','M3 17l7-7 4 4 7-9m-6 0h6v6','M5 4l7 9 7-9M6 12h12M6 16h12M12 12v9','M4 3h16v18H4zM8 8h8M8 12h8M8 16h5']
 function card(i,title,v,desc){return '<div class="card"><span class="icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="'+icons[i]+'"/></svg></span>'+title+'<strong class="'+(i===2&&v.includes('-')?'negative':i<2?'positive':'')+'">'+v.replace('%','<span>%</span>')+'</strong><div class="sub">'+desc+'</div></div>'}
 function metrics(a){let total=sum(a,cost),ret=sum(a,paid),unknown=a.some(r=>win(r)&&!r.pay),hits=a.filter(win).length;return {total,ret,hits,unknown,rate:pct(hits,a.length),roi:unknown?'—':pct(ret,total)}}
 function render(){
+reminder()
+const terms=tags({tags:$('search').value.toLowerCase()})
 let old=period.value;period.innerHTML='<option value="">全期間</option>'+[...new Set(races.map(r=>r.date.slice(0,4)))].sort().reverse().map(y=>'<option value="'+y+'">'+y+'年</option>').join('');period.value=old
-let list=races.filter(r=>r.date.startsWith(period.value)&&(!kind.value||kind.value===r.type)).sort((a,b)=>b.date.localeCompare(a.date)),pre=list.filter(r=>r.mode==='事前予想'),a=pre.filter(r=>r.status==='確定'||(!scope.selectedIndex&&r.status==='速報')),m=metrics(a),n=a.filter(r=>r.status==='速報').length
+let list=races.filter(r=>terms.every(q=>tags(r).some(t=>t.toLowerCase().includes(q)))&&r.date.startsWith(period.value)&&(!kind.value||kind.value===r.type)).sort((a,b)=>b.date.localeCompare(a.date)),pre=list.filter(r=>r.mode==='事前予想'),a=pre.filter(r=>r.status==='確定'||(!scope.selectedIndex&&r.status==='速報')),m=metrics(a),n=a.filter(r=>r.status==='速報').length
 stats.innerHTML=card(0,'的中率',m.rate,m.hits+' / '+a.length+' レース的中')+card(1,'回収率',m.roi,m.unknown?'払戻金の入力待ち':'想定購入 '+yen(m.total))+card(2,'仮想収支',m.unknown?'—':yen(m.ret-m.total),m.unknown?'払戻金の入力待ち':'想定払戻 '+yen(m.ret))+card(3,'集計レース',a.length+'<span>件</span>','確定 '+(a.length-n)+' 件 ・ 速報 '+n+' 件')
 nav.innerHTML=['予想履歴','分析レポート','事後検証'].map((x,i)=>'<button class="'+(tab===i?'active':'')+'" onclick="tab='+i+';render()">'+x+'</button>').join('')
 let rows=tab===2?list.filter(r=>r.mode==='事後検証'):pre
@@ -51,25 +177,26 @@ function raceCard(r){let i=races.indexOf(r),post=r.mode==='事後検証',done=r.
 return `<article><div class="row"><small>${r.date.replaceAll('-','.')}</small><div><span class="pill">${r.type} · ${r.picks.length}点</span> <span class="tag ${r.status==='速報'?'amber':''}">${post?'集計対象外':r.status}</span></div></div><h2 style="margin:10px 0 3px">${esc(r.name)}</h2><div class="sub">${esc(r.course)}　各${yen(r.unit)}</div>
 ${done?'<div class="result row wrap"><b>'+ (r.status==='速報'?'速報着順':'着順')+'</b><div>'+r.result.map(p=>nums(p,'')).join('<br>')+'</div><b class="'+(win(r)?'positive':'negative')+'">'+(post?'検証のみ':win(r)?'的中 '+(r.pay?yen(paid(r)):'払戻待ち'):'不的中')+'</b></div>':''}
 <h3 style="margin-top:14px">予想メモ</h3><p class="note">${esc(r.note||'未記入')}</p><span class="tag">血統ビーム</span><p class="note">${esc(r.blood||'未記入')}</p>
+${[['馬場',r.track],['展開',r.pace],['本命人気',r.popularity?r.popularity+'番人気':'']].filter(x=>x[1]).map(([k,v])=>'<p class="note"><b>'+k+'</b>　'+esc(v)+'</p>').join('')}
+<div class="flex wrap">${tags(r).map(t=>'<button class="plain" onclick="document.getElementById(&quot;search&quot;).value=this.textContent;render()">#'+esc(t)+'</button>').join('')}</div>
 <details><summary>買い目を見る（${r.picks.length}点）</summary>${r.picks.map((p,j)=>'<div class="row line"><small>'+String(j+1).padStart(2,'0')+'</small>'+nums(p,r.type)+'<b>'+(hit(r,p)?post?'一致':'的中':yen(r.unit))+'</b></div>').join('')}</details>
 ${r.review?'<details><summary>レース後のメモ</summary><p class="note">'+esc(r.review)+'</p></details>':''}
-<div class="row wrap line"><button class="plain" onclick="removeRace(${i})">削除</button><div class="flex wrap">${!done||post?'<button onclick="edit('+i+')">編集</button>':''}${!post?'<button class="primary" onclick="resultEdit('+i+')">'+(done?'結果を更新':'結果を登録')+'</button>':''}</div></div></article>`}
-function report(a){let buckets=[['全体',a],...['3連単','3連複'].map(t=>[t,a.filter(r=>r.type===t)]),...Array.from(new Set(a.map(r=>r.date.slice(0,7)))).map(t=>[t,a.filter(r=>r.date.startsWith(t))])]
-return '<div class="grid"><div><article><h2>券種別・月別成績</h2>'+buckets.map(([name,b])=>{let m=metrics(b);return '<div class="line"><div class="row"><b>'+name+'</b><small>'+m.hits+' / '+b.length+' 件</small></div><div class="graph"><div style="width:'+(b.length?m.rate:'0%')+'"></div></div><div class="row"><span>的中率 '+m.rate+'</span><span>回収率 '+m.roi+'</span></div></div>'}).join('')+'</article></div><div><article><h3>買い目単位の的中率</h3><h1>'+pct(sum(a,r=>r.picks.filter(p=>hit(r,p)).length),sum(a,r=>r.picks.length))+'</h1><small>全'+sum(a,r=>r.picks.length)+'点のうち、着順が一致した割合</small></article><article><h3>血統条件の記録</h3><p class="note">予想を登録するときは、父系・母父、馬場適性、前走の上がり順位をメモ。結果を知る前に選んだ理由を残しましょう。</p><small>少数の結果だけで予想の精度は判断できません。</small></article></div></div>'}
+<div class="row wrap line"><button class="plain" onclick="removeRace(${i})">削除</button><div class="flex wrap">${'<button onclick="edit('+i+')">編集</button>'}${!post?'<button class="primary" onclick="resultEdit('+i+')">'+(done?'結果を更新':'結果を登録')+'</button>':''}</div></div></article>`}
 function parse(s,t){let a=s.normalize('NFKC').trim().split(/[\n,、]+/).map(x=>{let p=x.trim().split(/[\s→>ー−–—-]+/).map(Number);if(p.length!==3||new Set(p).size!==3||p.some(n=>!Number.isInteger(n)||n<1||n>18))throw Error('1〜18の異なる馬番を3つ、1行ずつ入力してください。');return p.join('-')});if(new Set(a.map(p=>canonical(p,t))).size<a.length)throw Error('重複する組み合わせがあります。');return a}
 function show(title,body,fn){form.oninput=null;form.innerHTML='<div class="row"><h2>'+title+'</h2><button class="plain" type="button" onclick="modal.close()">閉じる</button></div>'+body+'<p id="error" role="alert"></p><button class="primary" style="width:100%;margin-top:16px">保存する</button>';form.onsubmit=e=>{e.preventDefault();try{fn(Object.fromEntries(new FormData(form)))}catch(err){$('error').textContent=err.message}};modal.showModal();modal.scrollTop=0}
 const input=(label,k,v='',attrs='')=>'<label>'+label+'<input name="'+k+'" value="'+esc(v)+'" '+attrs+'></label>',area=(label,k,v='',rows=3,placeholder='')=>'<label>'+label+'<textarea name="'+k+'" rows="'+rows+'" placeholder="'+placeholder+'">'+esc(v)+'</textarea></label>',sel=(label,k,v,options)=>'<label>'+label+'<select name="'+k+'">'+options.map(x=>'<option '+(x===v?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'
 function edit(i=-1,draft=null){let r=races[i]||draft||{date:date(),unit:100,picks:[],status:'結果待ち',result:[],pay:0}
-show(i<0?'予想を登録':'予想を編集',input('レース名','name',r.name,'required maxlength="80"')+'<div class="two">'+input('開催日','date',r.date,'type="date" required')+sel('記録の種類','mode',r.mode||(r.date<date()?'事後検証':'事前予想'),i<0?['事前予想','事後検証']:[r.mode])+'</div>'+input('競馬場・距離・馬場','course',r.course)+'<div class="two">'+sel('券種','type',r.type,['3連単','3連複'])+input('1点あたりの円額','unit',r.unit,'type="number" min="100" max="100000" step="100" required')+'</div>'+area('買い目（1行に1点）','picks',r.picks.join('\n'),5,'4-11-17&#10;11-4-17')+'<small id="count"></small>'+area('予想メモ','note',r.note,3,'印・展開・馬場・騎手・オッズなど')+area('血統ビームの分析','blood',r.blood,3,'父系・母父、コース傾向、前走上がり順位など')+'<small>内容を確認してください。結果登録後は事前予想を固定します。</small>',d=>{
-d.name=d.name.trim();if(!d.name)throw Error('レース名を入力してください。');if(races.some((x,j)=>i!==j&&x.date===d.date&&x.name===d.name&&x.mode===d.mode&&x.type===d.type))throw Error('同じ記録があります。');let obj={...r,...d,unit:+d.unit,picks:parse(d.picks,d.type),id:r.id||String(Date.now())};if(obj.mode==='事後検証'){let ref=races.find(x=>x.mode==='事前予想'&&x.date===d.date&&x.name===d.name);obj.result=ref?.result||[];obj.status=ref?.status||'結果待ち'}tab=obj.mode==='事前予想'?0:2;let a=races.slice();if(i<0)a.unshift(obj);else a[i]=obj;save(a)})
+show(i<0?'予想を登録':'予想を編集',input('レース名','name',r.name,'required maxlength="80" list="names"')+'<datalist id="names">'+[...new Set(races.map(x=>x.name))].map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>'+'<div class="two">'+input('開催日','date',r.date,'type="date" required')+sel('記録の種類','mode',r.mode||(r.date<date()?'事後検証':'事前予想'),['事前予想','事後検証'])+'</div>'+input('競馬場・距離・馬場','course',r.course)+input('集計用の競馬場（空欄なら自動判定）','venue',r.venue)+input('本命馬の単勝人気（取込時の推定値は修正可）','popularity',r.popularity,'type="number" min="1" max="18"')+'<div class="two">'+sel('券種','type',r.type,['3連単','3連複'])+input('1点あたりの円額','unit',r.unit,'type="number" min="100" max="100000" step="100" required')+'</div>'+area('買い目（1行に1点）','picks',r.picks.join('\n'),5,'4-11-17&#10;11-4-17')+'<small id="count"></small>'+area('予想メモ','note',r.note,3,'印・展開・馬場・騎手・オッズなど')+area('血統ビームの分析','blood',r.blood,3,'父系・母父、コース傾向、前走上がり順位など')+memories(r)+(r.result.length?'<small>レース名・日付・券種・買い目・記録の種類を変えると結果の再登録が必要です。</small>':''),d=>{
+d.name=d.name.trim();if(!d.name)throw Error('レース名を入力してください。');if(races.some((x,j)=>i!==j&&x.date===d.date&&x.name===d.name&&x.mode===d.mode&&x.type===d.type))throw Error('同じ記録があります。');let obj={...r,...d,unit:+d.unit,picks:parse(d.picks,d.type),id:r.id||String(Date.now())};if(r.result.length&&(r.name!==obj.name||r.date!==obj.date||r.type!==obj.type||r.mode!==obj.mode||r.picks.join()!==obj.picks.join())){
+ if(!confirm('登録済みの結果と払戻金をクリアして編集しますか？'))return
+ Object.assign(obj,{status:'結果待ち',result:[],pay:0})
+}
+if(obj.mode==='事後検証'){let ref=races.find(x=>x.mode==='事前予想'&&x.date===d.date&&x.name===d.name);obj.result=ref?.result||[];obj.status=ref?.status||'結果待ち'}tab=obj.mode==='事前予想'?0:2;let a=races.slice();if(i<0)a.unshift(obj);else a[i]=obj;save(a)})
 form.oninput=()=>{try{let n=parse(form.elements.picks.value,form.elements.type.value).length;$('count').textContent=n+'点 ・ 合計 '+yen(n*+form.elements.unit.value)}catch{$('count').textContent='例　4-11-17'}};form.oninput()}
 function resultEdit(i){let r=races[i];form.oninput=null;show('結果を登録','<p class="note">'+esc(r.name)+'</p>'+sel('集計区分','status',r.status,['確定','速報'])+area('1着 → 2着 → 3着（同着は複数行）','order',r.result.join('\n'),2,'13-18-9')+input('的中した買い目の払戻金（100円あたり）','pay',r.pay||'','type="number" min="0" max="1000000000" step="1"')+'<small>不的中は空欄。同着で複数点的中した場合は、的中分だけを合算してください。</small>'+area('振り返り','review',r.review),d=>{
 let result=parse(d.order,'3連単'),pay=+d.pay,won=win({...r,result});if(won&&!pay&&d.status==='確定')throw Error('的中しています。払戻金を入力してください。');if(!won&&pay)throw Error('的中する買い目がないため払戻金は空欄にしてください。');save(races.map((x,j)=>i===j?{...x,result,pay,status:d.status,review:d.review}:x.mode==='事後検証'&&x.name===r.name&&x.date===r.date?{...x,result,status:d.status}:x))})}
-function removeRace(i){if(confirm(races[i].name+' の'+races[i].mode+'を削除しますか？'))save(races.filter((_,j)=>i!==j))}
-function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(races)],{type:'application/json'}));a.download='TurfNote-'+date()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-fileIn.onchange=async()=>{try{let items=JSON.parse(await fileIn.files[0].text());if(!Array.isArray(items))throw Error();for(let r of items){if(!['3連単','3連複'].includes(r.type)||!['事前予想','事後検証'].includes(r.mode)||!['結果待ち','速報','確定'].includes(r.status)||!/^\d{4}-\d\d-\d\d$/.test(r.date)||typeof r.name!=='string'||!Number.isInteger(r.unit)||r.unit<100||r.unit%100||!Number.isInteger(r.pay)||r.pay<0||!Array.isArray(r.result))throw Error();r.picks=parse(r.picks.join('\n'),r.type);if(r.result.length)r.result=parse(r.result.join('\n'),'3連単')}if(confirm('現在のデータを'+items.length+'件のバックアップで置き換えますか？'))save(upgrade(items))}catch{alert('復元できません。バックアップファイルを確認してください。')}fileIn.value=''}
-function upgrade(rows){return rows.map(x=>['asahi','after'].includes(x.id)&&x.date==='2026-12-20'&&x.name===initial.name?{...x,unit:100,...(x.status==='速報'&&x.result.join()==='13-18-9'?{status:'確定'}:{})}:x)}
-if(races.some(x=>['asahi','after'].includes(x.id)&&(x.unit===1000||x.status==='速報'))){races=upgrade(races);try{localStorage.setItem(key,JSON.stringify(races))}catch{}}
+function removeRace(i){if(confirm(races[i].name+' の'+races[i].mode+'を削除しますか？'))save(races.filter((_,j)=>i!==j),'削除')}
+fileIn.onchange=async()=>{try{let items=JSON.parse(await fileIn.files[0].text());if(!Array.isArray(items))throw Error();for(let r of items){if(typeof r.date!=='string'||!['tags','course','venue','note','blood','pace','track','review'].every(k=>r[k]==null||typeof r[k]==='string')||!['3連単','3連複'].includes(r.type)||!['事前予想','事後検証'].includes(r.mode)||!['結果待ち','速報','確定'].includes(r.status)||!/^\d{4}-\d\d-\d\d$/.test(r.date)||typeof r.name!=='string'||!Number.isInteger(r.unit)||r.unit<100||r.unit%100||!Number.isInteger(r.pay)||r.pay<0||!Array.isArray(r.result))throw Error();r.picks=parse(r.picks.join('\n'),r.type);if(r.result.length)r.result=parse(r.result.join('\n'),'3連単')}if(confirm('現在のデータを'+items.length+'件のバックアップで置き換えますか？'))save(items,'復元','')}catch{alert('復元できません。バックアップファイルを確認してください。')}fileIn.value=''}
 function sportsText(text){
  if(text.length>12582912)throw Error('12MB以下のファイルを選んでください。')
  if(/^MIME-Version:|^Content-Type:\s*multipart\/related/im.test(text)){
@@ -142,7 +269,7 @@ area('出馬表を貼り付け・手入力','raw','',5,'1 アオバ 3.2&#10;2 �
  if(!d.name.trim())throw Error('レース名を入力してください。')
  let {rank,picks}=predict(field,d.type,+d.limit),selected=k=>rank.filter(h=>h[k]).map(h=>h.n+'番').join('・')||'指定なし'
  if(!data){
- data={name:d.name.trim(),date:d.date,type:d.type,course:d.course,unit:+d.unit,picks,note:'端末内の参考スコア（的中確率ではありません）\n'+rank.map((h,j)=>(['◎','○','▲','△','☆'][j]||'・')+' '+h.n+' '+h.name+'　'+h.score+'点 / '+h.od+'倍').join('\n')+'\n末脚　'+selected('f')+'\n馬場　'+selected('c')+'\n展開　'+selected('p'),blood:'血統条件に合う馬　'+selected('b')+'\n'+d.bmemo}
+ data={track:d.track,pace:d.pace,tags:d.tags,popularity:1+field.filter(h=>h.od<rank[0].od).length,name:d.name.trim(),date:d.date,type:d.type,course:d.course,unit:+d.unit,picks,note:'端末内の参考スコア（的中確率ではありません）\n'+rank.map((h,j)=>(['◎','○','▲','△','☆'][j]||'・')+' '+h.n+' '+h.name+'　'+h.score+'点 / '+h.od+'倍').join('\n')+'\n末脚　'+selected('f')+'\n馬場　'+selected('c')+'\n展開　'+selected('p'),blood:'血統条件に合う馬　'+selected('b')+'\n'+d.bmemo}
  $('answer').innerHTML='<h2>予想結果</h2><p class="note">'+esc(data.note)+'<br>'+esc(data.blood)+'</p><h3>'+d.type+' '+picks.length+'点 ・ 合計 '+yen(picks.length*d.unit)+'</h3>'+picks.map(p=>'<div class="line row">'+nums(p,d.type)+yen(+d.unit)+'</div>').join('')+'<small>未指定の条件は加点なし。結果を知っているレースは次の画面で「事後検証」を選んでください。</small>'
  submit.textContent='買い目を確認して登録へ';$('answer').scrollIntoView({block:'start'});return
  }
@@ -177,14 +304,25 @@ let metadata=info.name||info.date||info.course
 if(metadata){form.elements.namedItem('name').value=info.name||'';form.elements.date.value=info.date||'';form.elements.course.value=info.course||''}
 let summary=[info.name,info.date,info.course,info.stamp&&'掲載日時 '+info.stamp].filter(Boolean).join(' ・ ')
 feedback(field.length+'頭を取り込みました。'+(summary||'開催日・レース名を入力してください。'))
-$('horses').innerHTML='<div class="sub">'+esc(summary)+'</div><h3>'+field.length+'頭を読み込みました</h3><p class="note">馬番・オッズを確認し、今回の条件で評価する項目にチェックしてください。</p><small>単勝人気を最大50点とし、血統適性＋20、前走上がり2位以内＋15、馬場適性＋10、展開有利＋5。未選択なら単勝だけで計算します。</small>'+field.map((h,i)=>'<div class="line"><b>'+h.n+'　'+esc(h.name)+'　'+h.od+'倍</b><div class="sub">'+esc(h.ped)+'</div><div class="flex wrap">'+['血統','末脚','馬場','展開'].map((l,j)=>'<label style="display:flex;align-items:center;gap:3px;margin-top:5px"><input style="width:17px;height:17px;accent-color:#096551" type="checkbox" data-idx="'+i+'" data-prop="'+'bfcp'[j]+'">'+l+'</label>').join('')+'</div></div>').join('')+area('血統ビームの評価理由（任意）','bmemo','',2,'コースに合う父系・母父など')+'<small>上位候補を中心に、同じ馬への偏りを抑えながら、後半は評価4位以下の血統該当馬も優先します。独自の簡易計算です。</small>'
+$('horses').innerHTML='<div class="sub">'+esc(summary)+'</div><h3>'+field.length+'頭を読み込みました</h3><p class="note">馬番・オッズを確認し、今回の条件で評価する項目にチェックしてください。</p><small>単勝人気を最大50点とし、血統適性＋20、前走上がり2位以内＋15、馬場適性＋10、展開有利＋5。未選択なら単勝だけで計算します。</small>'+field.map((h,i)=>'<div class="line"><b>'+h.n+'　'+esc(h.name)+'　'+h.od+'倍</b><div class="sub">'+esc(h.ped)+'</div><div class="flex wrap">'+['血統','末脚','馬場','展開'].map((l,j)=>'<label style="display:flex;align-items:center;gap:3px;margin-top:5px"><input style="width:17px;height:17px;accent-color:#096551" type="checkbox" data-idx="'+i+'" data-prop="'+'bfcp'[j]+'">'+l+'</label>').join('')+'</div></div>').join('')+area('血統ビームの評価理由（任意）','bmemo','',2,'コースに合う父系・母父など')+memories({})+'<small>上位候補を中心に、同じ馬への偏りを抑えながら、後半は評価4位以下の血統該当馬も優先します。独自の簡易計算です。</small>'
 submit.hidden=false;if(form.elements.namedItem('name').value&&form.elements.date.value)$('horses').scrollIntoView({block:'start'});else modal.scrollTop=0
 }catch(e){feedback(e.message);$('error').textContent=e.message}}
 }
 
-period.onchange=kind.onchange=scope.onchange=render;render()
+period.onchange=kind.onchange=scope.onchange=render;start()
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)reminder()})
+setInterval(reminder,60000)
+function describeButtons(){
+ document.querySelectorAll('button').forEach(b=>{
+  const title=b.closest('article')?.querySelector('h2')?.textContent
+  b.setAttribute('aria-label',b.textContent.trim()+(title?' '+title:''))
+  if(b.parentElement===nav)b.setAttribute('aria-pressed',b.classList.contains('active'))
+ })
+}
+describeButtons();new MutationObserver(describeButtons).observe(document.body,{childList:true,subtree:true})
 let requestInstall;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();requestInstall=e;$('install').hidden=false})
 $('install').onclick=async()=>{if(requestInstall){await requestInstall.prompt();requestInstall=null;$('install').hidden=true}}
-if('serviceWorker' in navigator && location.protocol==='https:')navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('offline').textContent='オフライン利用の準備ができました。'}).catch(()=>{$('offline').textContent='オンラインでご利用ください。'})
+if('serviceWorker' in navigator && window.isSecureContext)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('offline').textContent='オフライン利用の準備ができました。'}).catch(()=>{$('offline').textContent='オンラインでご利用ください。'})
 </script></html>
+
