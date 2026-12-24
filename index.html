@@ -37,13 +37,63 @@ article,label,.grid>div{min-width:0;overflow-wrap:anywhere}
 <path fill="#fffbe3" d="M225 69Q213 63 231 52L271 49 278 63 246 66 266 78 244 83Z"/><path d="M265 76L285 96 297 98 289 103 276 99 249 81Z"/>
 <path fill="#f19d50" d="M226 53Q251 17 292 25L302 40 265 57Z"/><path fill="#fffbe3" d="M253 30L268 26 257 55 243 54Z"/><path d="M292 25Q312 12 320 33L312 49 297 45Z"/><path fill="#f7ad53" d="M290 30Q290 11 307 12 320 13 322 27L330 32Z"/><path fill="none" stroke="#fff6da" stroke-width="8" d="M282 36L296 60 327 61"/><path fill="none" stroke="#dfaf76" stroke-width="2" d="M326 61Q369 107 390 73M369 57L354 77"/><circle cx="372" cy="63" r="2" fill="white"/></g><path stroke="#d9f5bb" d="M40 64h112M5 80h80M120 47h70M433 91h76M78 144h48"/></svg>
 <div><span class="over">RACING JOURNAL</span><h1>予想と成績</h1><p>血統・馬場・展開から、予想を振り返る。</p></div></section>
-<aside class="row wrap" id="backupBar"><div><b id="age"></b><small id="hint">7日ごとにデータを書き出しましょう。</small></div><button onclick="backup()">書き出す</button></aside>
+<style>
+#tnModes{display:flex;background:#e1ebe5;border-radius:13px;padding:4px;margin:16px 0;gap:3px}
+#tnModes button{flex:1;background:transparent;border:0;padding:11px 2px;font-size:clamp(12px,3.5vw,15px)}
+#tnModes [aria-pressed=true]{background:#075e4d;color:white;box-shadow:0 2px 6px #1232}
+.tnLocal .forecastBtn,.tnLocal footer button{display:none!important}
+#tnPanel [hidden],#tnPanel[hidden],#tnCentral[hidden]{display:none!important}
+#tnPanel .card{margin:12px 0}
+#tnPanel .tg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:12px}
+#tnPanel .legs{grid-template-columns:repeat(auto-fit,minmax(min(285px,100%),1fr))}
+#tnPanel .legs .card{margin:0;min-width:0}
+#tnPanel label{display:block;margin:4px 0}
+#tnPanel input{min-width:0;width:100%;padding:9px}
+#tnPanel .sum{background:#073e35;color:white;border-radius:16px;padding:18px;margin:14px 0;overflow-wrap:anywhere}
+#tnPanel .sum b{font-size:25px;color:#def797}
+#tnPanel .pair{display:inline-block;padding:4px 9px;background:#e2f3eb;border-radius:7px;color:#075e4d;margin:3px;font-weight:700}
+#tnPanel a{color:#075e4d;font-weight:bold;padding:10px}
+#tnPanel summary{cursor:pointer;font-weight:bold}
+#tnPanel .warn{color:#a3321f;font-weight:bold}
+#tnPanel .note{white-space:pre-wrap;overflow-wrap:anywhere}
+#tnPanel button:disabled{opacity:.5;cursor:default}
+</style>
+<div id="tnModes" role="group" aria-label="モード"><button>中央競馬</button><button>トリプル馬単</button><button>成績管理</button></div>
+<section id="tnPanel" hidden>
+<div id="tnPlan">
+<div class="row wrap"><h2>トリプル馬単</h2><b id="tnClock"></b></div>
+<div class="card">
+<div class="tg">
+<label>開催日<input type="date" id="tnDate"></label>
+<label>競馬場<select id="tnSite"><option>大井</option><option>浦和</option><option>船橋</option><option>川崎</option><option>門別</option></select></label>
+<label>発売締切（日本時間）<input type="time" id="tnTime"></label>
+<label>予算（円）<input type="number" min="0" id="tnBudget" value="6000"></label>
+<label>1組（円）<input type="number" min="50" step="10" id="tnUnit" value="50"></label>
+<label>繰越額（円・手入力）<input id="tnCarry" type="number" min="0" placeholder="未確認"></label>
+</div></div>
+<details class="card" id="tnImport" open><summary>GPT予想を取り込む</summary>
+<p>3レース分をまとめて貼り付けます。取り込むと編集中の買い目を置き換えます。</p>
+<textarea id="tnText" rows="5" aria-label="予想データ"></textarea>
+<div class="flex wrap"><button id="tnRead" class="primary">一括取込</button><button id="tnDemo">大井 12/25 の例</button><button id="tnAsk">GPT用の依頼文をコピー</button></div>
+<div role="status" id="tnError" class="warn"></div></details>
+<p>馬番を「1着-2着」の順に空白で区切って入力。重複は1点として計算します。</p>
+<div id="tnLegs" class="tg legs"></div>
+<div class="sum" id="tnTotal" aria-live="polite"></div>
+<div class="flex wrap"><button id="tnCalc">買い目を計算</button><button id="tnSave" class="primary">予想を保存</button><a href="https://www.spat4.jp/keiba/" target="_blank" rel="noopener">SPAT4を開く ↗</a></div>
+<p id="tnStatus" role="status"></p>
+<small>投票は行いません。締切・出走取消・繰越額は公式画面で確認してください。馬券の購入は20歳以上の方に限ります。</small>
+</div>
+<div id="tnRecords" hidden><h2>トリプル馬単の成績</h2><div id="tnLog"></div>
+<p>購入済みの予想に払戻総額を入力（不的中は0円）。空欄は集計対象外です。中央競馬の成績は中央競馬タブに表示します。</p>
+<button id="tnExport">馬単履歴を書き出す</button><label>馬単履歴を復元（未登録分を追加）<input type="file" accept=".json" id="tnFile"></label></div>
+<p>このブラウザに保存されます。中央競馬とトリプル馬単のバックアップは別々です。</p>
+</section><div id="tnCentral"><aside class="row wrap" id="backupBar"><div><b id="age"></b><small id="hint">7日ごとにデータを書き出しましょう。</small></div><button onclick="backup()">書き出す</button></aside>
 <div id="verify" hidden>JSONファイルの保存を確認できましたか？ <button onclick="save(races,'書き出し',date());$('verify').hidden=true">保存を確認</button> <button onclick="$('verify').hidden=true">未保存</button></div>
 <div class="row wrap" style="margin-bottom:14px"><div class="flex"><h2>通算成績</h2><button class="plain" onclick="edit()">＋ 手動登録</button></div><div class="flex filters"><select id="period" aria-label="期間"></select><select id="kind" aria-label="券種"><option value="">全券種</option><option>3連単</option><option>3連複</option></select><select id="scope" aria-label="集計"><option>速報を含む</option><option>確定のみ</option></select></div></div>
 <div class="stats" id="stats"></div>
 <div class="row wrap"><input id="search" type="search" placeholder="タグで絞り込み（例　重馬場）" aria-label="タグで絞り込み" oninput="render()"><button hidden id="undo" onclick="undoChange()"></button></div>
 <nav id="nav"></nav><section id="view"></section>
-<footer><button id="install" class="primary" hidden>スマホにインストール</button><details><summary>ホーム画面に追加する方法</summary>Android は Chrome のメニューから「ホーム画面に追加」を選択してください。<br>iPhone は Safari の共有メニューから「ホーム画面に追加」を選択してください。<p id="offline"></p></details>Turf Note 1.6 ・ このブラウザに保存されます。機種変更の前にバックアップしてください。<br><button class="plain" onclick="backup()">データを書き出す</button> · <button class="plain" onclick="fileIn.click()">復元する</button><input type="file" id="fileIn" accept=".json" hidden></footer>
+</div><footer><button id="install" class="primary" hidden>スマホにインストール</button><details><summary>ホーム画面に追加する方法</summary>Android は Chrome のメニューから「ホーム画面に追加」を選択してください。<br>iPhone は Safari の共有メニューから「ホーム画面に追加」を選択してください。<p id="offline"></p></details>Turf Note 1.7 ・ このブラウザに保存されます。機種変更の前にバックアップしてください。<br><button class="plain" onclick="backup()">データを書き出す</button> · <button class="plain" onclick="fileIn.click()">復元する</button><input type="file" id="fileIn" accept=".json" hidden></footer>
 </main><dialog id="modal"><form id="form"></form></dialog><div id="msg" role="status" hidden></div>
 <script>
 const $=s=>document.getElementById(s),key='turfNote1',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),yen=n=>'¥'+n.toLocaleString('ja-JP'),pct=(a,b)=>b?+(100*a/b).toFixed(1)+'%':'—',date=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
@@ -476,6 +526,129 @@ let requestInstall;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();requestInstall=e;$('install').hidden=false})
 $('install').onclick=async()=>{if(requestInstall){await requestInstall.prompt();requestInstall=null;$('install').hidden=true}}
 if('serviceWorker' in navigator && window.isSecureContext)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('offline').textContent='オフライン利用の準備ができました。'}).catch(()=>{$('offline').textContent='オンラインでご利用ください。'})
+</script><script>
+(()=>{
+const el=n=>document.getElementById('tn'+n), fields=['Date','Site','Time','Carry','Budget','Unit'],val=n=>el(n).value.trim(),ids=[0,1,2], key='turf-triple-v1',money=n=>n.toLocaleString('ja-JP')+'円'
+const demo=`2026-12-25|大井|19:30|
+9|雪華特別|10-1 10-11 10-5 10-2 11-1|⑩ビーンスモークモカの差しを中心に、①スマイルケイは2着候補。
+10|KRAトロフィー|7-10 7-11 7-3 7-8 10-7 11-7|⑦サンディエゴは前走同コース2着。⑩ナンパセン、⑪セイエイの逆転も。
+11|檜坂賞|8-15 8-14 8-1 15-8|⑧タイセツレーヴは連勝中。⑮アズライトアスールとの裏表を重視。`
+el('Date').value=new Date(Date.now()+32400000).toISOString().slice(0,10)
+el('Text').placeholder=demo
+el('Legs').innerHTML=ids.map(i=>`<div class="card"><div class="row"><h2>第${i+1}レース</h2><b id="tnCount${i}"></b></div><label>レース番号（R）<input type="number" min="1" max="12" id="tnR${i}" value="${9+i}"></label><label>レース名<input id="tnName${i}"></label><label>馬単の買い目<textarea id="tnP${i}" rows="2" placeholder="7-10 7-11 10-7"></textarea></label><div id="tnChips${i}"></div><label>血統・騎手・馬場・展開メモ<textarea rows="3" id="tnM${i}"></textarea></label></div>`).join('')
+const names=fields.concat(ids.flatMap(i=>['R','Name','P','M'].map(k=>k+i)))
+const get=()=>Object.fromEntries(names.map(k=>[k,val(k)]))
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const numeric=x=>/^\d+$/.test(x)&&Number.isSafeInteger(+x)
+function pairs(s){
+const arr=s.normalize('NFKC').trim().replace(/\s*(?:→|->|−|ー|-)\s*/g,'-').split(/[\s,、]+/)
+return [...new Set(arr.map(a=>{
+const [x,y]=a.split('-').map(Number)
+check(/^\d{1,2}-\d{1,2}$/.test(a)&&x&&y&&x<=16&&y<=16&&x!==y,'馬番は1〜16の異なる2頭を「7-10」の形で入力してください。')
+return x+'→'+y
+}))]
+}
+function verify(d){
+check(names.every(k=>typeof d[k]==='string'),'データ形式を確認してください。')
+check([...el('Site').options].some(o=>o.value===d.Site),'競馬場を確認してください。')
+check(/^\d{4}-\d\d-\d\d$/.test(d.Date)&&Number.isFinite(Date.parse(d.Date))&&new Date(d.Date).toISOString().startsWith(d.Date)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(d.Time),'開催日と発売締切を確認してください。')
+check(numeric(d.Budget)&&numeric(d.Unit)&&+d.Unit>=50&&d.Unit%10===0&&(!d.Carry||numeric(d.Carry)),'予算と繰越額は整数、1組は50円以上・10円単位です。')
+const counts=ids.map(i=>{
+const r=d['R'+i]
+check(numeric(r)&&+r>=1&&+r<=12&&(!i||+r===+d['R'+(i-1)]+1),'連続する3レースを指定してください。')
+return pairs(d['P'+i]).length
+})
+const total=counts.reduce((a,b)=>a*b)*+d.Unit
+check(Number.isSafeInteger(total),'金額を確認してください。')
+return {counts,total}
+}
+function clock(){
+const t=Math.ceil((Date.parse(val('Date')+'T'+val('Time')+':00+09:00')-Date.now())/1000)
+const str=!Number.isFinite(t)?'締切未設定':t<=0?'締切済み':'締切まで '+[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(x=>String(x).padStart(2,'0')).join(':')
+if(el('Clock').textContent!==str)el('Clock').textContent=str
+}
+function calc(){
+clock()
+el('Save').disabled=true
+ids.forEach(i=>{
+let a=[]
+try{a=pairs(val('P'+i))}catch{}
+el('Count'+i).textContent=a.length+'点'
+el('Chips'+i).innerHTML=a.map(p=>'<span class="pair">'+p+'</span>').join('')
+})
+try{
+const {counts,total}=verify(get()),left=+val('Budget')-total
+el('Total').innerHTML=counts.join(' × ')+' ＝ '+total/+val('Unit')+'組 × '+money(+val('Unit'))+'<br><b>'+money(total)+'</b><br>'+(left<0?'⚠ 予算超過 '+money(-left):'予算残高 '+money(left))
+el('Save').disabled=left<0
+}catch(e){el('Total').textContent=e.message}
+}
+function fill(d){
+verify(d)
+names.forEach(k=>el(k).value=d[k])
+el('Import').open=false
+calc()
+}
+el('Plan').oninput=()=>{el('Status').textContent='';calc()}
+el('Calc').onclick=calc
+el('Demo').onclick=()=>{el('Text').value=demo;el('Error').textContent='例を入力しました。一括取込で反映します。'}
+el('Ask').onclick=async()=>{
+const q=val('Date')+'の'+val('Site')+'トリプル馬単を予算'+val('Budget')+'円以内、1組'+val('Unit')+'円で予想。公式出馬表と締切・取消を確認。各レースの血統、騎手、馬場、展開を分析し、根拠と馬名は各行末に。未確認は明記し、開催や出馬表不明なら作らないで。Turf Note用に次の形式の4行をコードブロックで。開催日YYYY-MM-DD|競馬場名のみ|発売締切HH:MM日本時間|繰越円数字のみ不明は空欄、続く3行はレース番号数字のみ|レース名|馬単を7-10 7-11のように空白区切り|分析（改行なし）。3レースの点数の積×単価が予算内か確認。'
+try{await navigator.clipboard.writeText(q);el('Error').textContent='依頼文をコピーしました。'}catch{prompt('依頼文をコピーしてください',q)}
+}
+el('Read').onclick=()=>{
+try{
+const lines=val('Text').replace(/^```[^\n]*\n|\n```$/g,'').split(/\r?\n/).filter(x=>x.trim()).map(x=>x.split(/[|｜]/).map(y=>y.trim()))
+check(lines.length===4&&lines.every(x=>x.length===4),'「大井 12/25 の例」と同じ4行形式で入力してください。')
+const [Date,Site,Time,Carry]=lines.shift(),d={...get(),Date,Site,Time,Carry}
+lines.forEach((l,i)=>[d['R'+i],d['Name'+i],d['P'+i],d['M'+i]]=l)
+fill(d);el('Error').textContent='';el('Status').textContent='3レースを取り込みました。'
+}catch(e){el('Error').textContent=e.message}
+}
+const read=()=>JSON.parse(localStorage.getItem(key)||'[]')
+function write(a){localStorage.setItem(key,JSON.stringify(a))}
+function safe(fn){return async()=>{try{await fn()}catch(e){alert('保存データを確認してください。'+e.message)}}}
+const id=d=>d.Date+d.Site
+el('Save').onclick=safe(()=>{
+const d=get(),a=read(),old=a.find(x=>id(x)===id(d))
+if(verify(d).total>+d.Budget)return
+if(old&&!confirm('同日・同場の予想を上書きし、払戻入力をリセットしますか？'))return
+write([{...d,pay:''},...a.filter(x=>id(x)!==id(d))])
+el('Status').textContent='保存しました。成績管理から確認できます。'
+})
+function log(){
+const a=read(),done=a.filter(x=>x.pay!==''),cost=done.reduce((s,x)=>s+verify(x).total,0),pay=done.reduce((s,x)=>s+Number(x.pay),0)
+el('Log').innerHTML=`<div class="sum">集計 ${done.length}件　的中 ${done.filter(x=>+x.pay>0).length}件　的中率 ${done.length?(100*done.filter(x=>+x.pay>0).length/done.length).toFixed(1)+'%':'—'}<br><b>収支 ${money(pay-cost)}</b>　回収率 ${cost?(100*pay/cost).toFixed(1)+'%':'—'}<br>購入 ${money(cost)}　払戻 ${money(pay)}</div>`
+a.forEach((x,i)=>{
+const box=document.createElement('div')
+box.className='card'
+box.innerHTML=`<h2>${esc(x.Date)}　${esc(x.Site)}　${money(verify(x).total)}</h2>${ids.map(j=>'<p>'+Number(x['R'+j])+'R　'+pairs(x['P'+j]).join('　')+'</p>').join('')}<label>払戻総額（円）<input type="number" min="0" placeholder="未集計" value="${esc(x.pay)}"></label><div class="flex wrap"><button class="primary">結果を保存</button><button>予想を開く</button><button>削除</button></div>`
+const [save,open,del]=box.querySelectorAll('button')
+function update(rows){check(JSON.stringify(read())===JSON.stringify(a),'別の画面で更新されました。成績管理を開き直してください。');write(rows);log()}
+save.onclick=safe(()=>{const p=box.querySelector('input');check(!p.validity.badInput&&(p.value===''||numeric(p.value)),'払戻は0以上の整数です。');update(a.map((r,k)=>i===k?{...r,pay:p.value}:r))})
+open.onclick=()=>{fill(x);mode(1);el('Status').textContent='保存済みの予想を開きました。';el('tnModes')?.scrollIntoView();window.scrollTo(0,0)}
+del.onclick=safe(()=>{if(confirm('この予想と結果を削除しますか？'))update(a.filter((r,k)=>k!==i))})
+el('Log').append(box)
+})
+}
+el('Export').onclick=safe(()=>{const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(read())],{type:'application/json'}));link.download='TurfNote-triple.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)})
+el('File').onchange=safe(async()=>{
+const file=el('File').files[0];if(!file)return
+el('File').value=''
+const a=read(),b=JSON.parse(await file.text())
+for(const x of b){check(verify(x).total<=+x.Budget&&typeof x.pay==='string'&&(!x.pay||numeric(x.pay)),'形式が違います。');if(!a.some(y=>id(y)===id(x)))a.push(x)}
+write(a);log()
+})
+function mode(i){
+document.body.classList.toggle('tnLocal',i!==0)
+el('Central').hidden=i!==0;el('Panel').hidden=i===0
+el('Plan').hidden=i!==1;el('Records').hidden=i!==2
+Array.from(el('Modes').children).forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)))
+if(i===2)safe(log)()
+}
+Array.from(el('Modes').children).forEach((b,i)=>b.onclick=()=>mode(i))
+mode(location.hash==='#triple'?1:0);calc();setInterval(()=>{if(!el('Panel').hidden)clock()},1000)
+})()
 </script></html>
+
 
 
